@@ -106,6 +106,7 @@ tailwind.config = {
               <div class="flex items-center gap-2"><i data-lucide="hand-heart" class="w-4 h-4 text-amber-300"></i><span>Hecho a mano</span></div>
               <div class="flex items-center gap-2"><i data-lucide="leaf" class="w-4 h-4 text-amber-300"></i><span>Cera de soja</span></div>
               <div class="flex items-center gap-2"><i data-lucide="map-pin" class="w-4 h-4 text-amber-300"></i><span>Made in Spain</span></div>
+              <div class="flex items-center gap-2"><i data-lucide="truck" class="w-4 h-4 text-amber-300"></i><span>Envío gratis en pedidos +50€</span></div>
             </div>
           </div>
           <div class="relative">
@@ -130,6 +131,12 @@ tailwind.config = {
           <button class="filter-btn px-4 py-2 rounded-full text-xs font-semibold bg-muted text-muted-foreground hover:bg-muted/70 transition-colors" data-filter="velas_decoracion">Decoración</button>
           <button class="filter-btn px-4 py-2 rounded-full text-xs font-semibold bg-muted text-muted-foreground hover:bg-muted/70 transition-colors" data-filter="personalizacion">Personalización</button>
           <button class="filter-btn px-4 py-2 rounded-full text-xs font-semibold bg-muted text-muted-foreground hover:bg-muted/70 transition-colors" data-filter="quemadores">Quemadores</button>
+        </div>
+        <div class="flex items-center gap-2 mt-3">
+          <label for="subcategory-filter" class="text-xs text-muted-foreground font-semibold flex items-center gap-1.5"><i data-lucide="filter" class="w-3 h-3"></i>Subcategoría:</label>
+          <select id="subcategory-filter" class="text-xs border border-border rounded-md px-2 py-1 bg-card text-foreground focus:ring-2 focus:ring-ring focus:outline-none">
+            <option value="">Todas</option>
+          </select>
         </div>
         <div class="flex items-center justify-between mt-3 text-xs text-muted-foreground">
           <label class="flex items-center gap-2 cursor-pointer hover:text-primary transition-colors">
@@ -176,6 +183,7 @@ tailwind.config = {
             <div>
               <div class="flex items-center gap-2 text-amber-300 text-[10px] tracking-widest uppercase font-semibold mb-1"><i data-lucide="truck" class="w-3 h-3"></i>Envíos</div>
               <div class="font-serif text-sm font-bold text-white">Toda España · 24–72h</div>
+              <div class="text-xs text-white/80 mt-1">Envío gratis en pedidos +50€</div>
             </div>
           </div>
           <a href="https://wa.me/34657687228?text=%C2%A1Hola%20Bonito%20por%20t%C3%AD!%20Quiero%20encargar%20un%20producto." target="_blank" rel="noopener noreferrer" class="inline-flex items-center justify-center gap-2 rounded-md text-base font-bold shadow-lg bg-amber-400 hover:bg-amber-500 text-purple-950 h-12 px-8 transition-colors w-full sm:w-auto">
@@ -290,7 +298,9 @@ function formatPrice(price) { return `${Number(price).toFixed(2).replace('.', ',
 function esc(value) { return String(value ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
 function renderProducts(filter='Todas', featuredOnly=false) {
   const grid=document.getElementById('products-grid');
-  const filtered=PRODUCTS.filter(p=>p.active!==false).filter(p=>filter==='Todas'||p.category===filter).filter(p=>!featuredOnly||p.featured);
+  const subcat=document.getElementById('subcategory-filter')?.value||'';
+  const filtered=PRODUCTS.filter(p=>p.active!==false).filter(p=>filter==='Todas'||p.category===filter).filter(p=>!subcat||(p.subcategory||'')===subcat).filter(p=>!featuredOnly||p.featured);
+  updateSubcategoryFilter(filter);
   if (!filtered.length) grid.innerHTML='<div class="col-span-full text-center py-20"><p class="text-muted-foreground">No hay productos en esta categoría.</p></div>';
   else grid.innerHTML=filtered.map(p=>`
     <article class="card-hover bg-card rounded-xl overflow-hidden border border-border shadow-sm group flex flex-col">
@@ -313,6 +323,19 @@ function renderProducts(filter='Todas', featuredOnly=false) {
   document.getElementById('total-products-count').textContent=PRODUCTS.length;
   if (window.lucide) lucide.createIcons();
 }
+function updateSubcategoryFilter(activeCategory='Todas') {
+  const sel=document.getElementById('subcategory-filter'); if(!sel) return;
+  const current=sel.value;
+  // Subcategorías únicas según la categoría activa
+  const subs=[...new Set(PRODUCTS
+    .filter(p=>p.active!==false)
+    .filter(p=>activeCategory==='Todas'||p.category===activeCategory)
+    .map(p=>(p.subcategory||'').trim())
+    .filter(s=>s.length>0))].sort((a,b)=>a.localeCompare(b,'es'));
+  sel.innerHTML='<option value="">Todas</option>'+subs.map(s=>`<option value="${esc(s)}"${s===current?' selected':''}>${esc(s)}</option>`).join('');
+  // Si la opción previamente seleccionada ya no existe, resetear
+  if(current && !subs.includes(current)) sel.value='';
+}
 async function loadProducts() {
   const grid=document.getElementById('products-grid');
   grid.innerHTML='<div class="col-span-full text-center py-16 text-muted-foreground">Cargando catálogo…</div>';
@@ -323,10 +346,37 @@ function showAdmin() { document.getElementById('admin-modal').classList.remove('
 function hideAdmin() { document.getElementById('admin-modal').classList.add('hidden'); document.body.classList.remove('overflow-hidden'); }
 function setAdminMessage(message, bad=false) { const el=document.getElementById('admin-message'); el.textContent=message; el.className='text-sm mt-3 '+(bad?'text-red-600':'text-emerald-700'); }
 function logoutAdmin(show=true) { adminToken=''; sessionStorage.removeItem('bpt_admin_token'); document.getElementById('admin-login-form').classList.remove('hidden'); document.getElementById('admin-workspace').classList.add('hidden'); if(show)setAdminMessage('Sesión cerrada.'); }
+// Seguridad del admin: bloqueo tras 3 intentos fallidos, 5 minutos de espera.
+const LOGIN_MAX_ATTEMPTS=3;
+const LOGIN_BLOCK_MS=5*60*1000;
+const LOGIN_ATTEMPTS_KEY='bpt_admin_attempts';
+const LOGIN_BLOCK_KEY='bpt_admin_block_until';
+function getLoginAttempts(){return parseInt(sessionStorage.getItem(LOGIN_ATTEMPTS_KEY)||'0',10);}
+function setLoginAttempts(n){sessionStorage.setItem(LOGIN_ATTEMPTS_KEY,String(n));}
+function getLoginBlockUntil(){return parseInt(sessionStorage.getItem(LOGIN_BLOCK_KEY)||'0',10);}
+function setLoginBlockUntil(ts){sessionStorage.setItem(LOGIN_BLOCK_KEY,String(ts));}
+function isLoginBlocked(){return Date.now()<getLoginBlockUntil();}
+function loginBlockRemaining(){const r=getLoginBlockUntil()-Date.now();return r>0?Math.ceil(r/1000):0;}
 async function loginAdmin(e) {
-  e.preventDefault(); const button=document.getElementById('admin-login-button'); button.disabled=true; button.textContent='Accediendo…';
-  try { const data=await api('login',{email:document.getElementById('admin-email').value,password:document.getElementById('admin-password').value}); adminToken=data.token; sessionStorage.setItem('bpt_admin_token',adminToken); document.getElementById('admin-login-form').classList.add('hidden'); document.getElementById('admin-workspace').classList.remove('hidden'); await loadAdminProducts(); }
-  catch(err) { setAdminMessage(err.message,true); }
+  e.preventDefault();
+  const button=document.getElementById('admin-login-button');
+  if(isLoginBlocked()){
+    const secs=loginBlockRemaining();
+    setAdminMessage(`Demasiados intentos fallidos. Espera ${Math.floor(secs/60)}m ${secs%60}s.`,true);
+    return;
+  }
+  button.disabled=true; button.textContent='Accediendo…';
+  try { const data=await api('login',{email:document.getElementById('admin-email').value,password:document.getElementById('admin-password').value}); adminToken=data.token; sessionStorage.setItem('bpt_admin_token',adminToken); setLoginAttempts(0); document.getElementById('admin-login-form').classList.add('hidden'); document.getElementById('admin-workspace').classList.remove('hidden'); await loadAdminProducts(); }
+  catch(err) {
+    const n=getLoginAttempts()+1; setLoginAttempts(n);
+    if(n>=LOGIN_MAX_ATTEMPTS){
+      setLoginBlockUntil(Date.now()+LOGIN_BLOCK_MS);
+      setAdminMessage(`Demasiados intentos fallidos. Acceso bloqueado 5 minutos.`,true);
+      const pass=document.getElementById('admin-password'); if(pass) pass.value='';
+    } else {
+      setAdminMessage(`${err.message} · Intento ${n} de ${LOGIN_MAX_ATTEMPTS}.`,true);
+    }
+  }
   finally { button.disabled=false; button.textContent='Entrar al panel'; }
 }
 async function loadAdminProducts() {
@@ -342,8 +392,9 @@ function editProduct(id) { const p=PRODUCTS.find(x=>x.id===id); if(!p)return; ed
 async function saveProduct(e) { e.preventDefault(); const btn=document.getElementById('save-product-button'); btn.disabled=true; try { const product={id:editingId||undefined,name:document.getElementById('product-name').value,description:document.getElementById('product-description').value,price:Number(document.getElementById('product-price').value),category:document.getElementById('product-category').value,subcategory:document.getElementById('product-subcategory').value,badge:document.getElementById('product-badge').value,sortOrder:Number(document.getElementById('product-sort').value||0),active:document.getElementById('product-active').checked,featured:document.getElementById('product-featured').checked,imageUrl:document.getElementById('product-image-url').value}; await api('save',{product},true); setAdminMessage('Producto guardado correctamente.'); closeProductForm(); await loadAdminProducts(); } catch(err) { setAdminMessage(err.message,true); } finally { btn.disabled=false; } }
 async function deleteProduct(id) { const p=PRODUCTS.find(x=>x.id===id); if(!p||!confirm(`¿Eliminar definitivamente «${p.name}»?`))return; try { await api('delete',{id},true); setAdminMessage('Producto eliminado.'); await loadAdminProducts(); } catch(e) { setAdminMessage(e.message,true); } }
 async function uploadProductImage(input) { const file=input.files?.[0]; if(!file)return; if(!['image/jpeg','image/png','image/webp'].includes(file.type)){setAdminMessage('Usa una imagen JPG, PNG o WebP.',true);return;} if(file.size>4*1024*1024){setAdminMessage('La imagen debe pesar menos de 4 MB.',true);return;} try { const base64=await new Promise((resolve,reject)=>{const reader=new FileReader();reader.onload=()=>resolve(reader.result);reader.onerror=reject;reader.readAsDataURL(file)}); const data=await api('upload',{contentType:file.type,base64},true); document.getElementById('product-image-url').value=data.imageUrl; document.getElementById('image-preview').innerHTML=`<img src="${esc(data.imageUrl)}" class="w-20 h-20 rounded-lg object-cover">`; setAdminMessage('Imagen subida correctamente.'); } catch(e) { setAdminMessage(e.message,true); } }
-document.querySelectorAll('.filter-btn').forEach(btn=>btn.addEventListener('click',()=>{document.querySelectorAll('.filter-btn').forEach(b=>b.classList.remove('active'));btn.classList.add('active');renderProducts(btn.dataset.filter,document.getElementById('featured-only').checked);}));
+document.querySelectorAll('.filter-btn').forEach(btn=>btn.addEventListener('click',()=>{document.querySelectorAll('.filter-btn').forEach(b=>b.classList.remove('active'));btn.classList.add('active');const sc=document.getElementById('subcategory-filter'); if(sc) sc.value=''; renderProducts(btn.dataset.filter,document.getElementById('featured-only').checked);}));
 document.getElementById('featured-only').addEventListener('change',e=>{const filter=document.querySelector('.filter-btn.active')?.dataset.filter||'Todas';renderProducts(filter,e.target.checked);});
+document.getElementById('subcategory-filter')?.addEventListener('change',()=>{const filter=document.querySelector('.filter-btn.active')?.dataset.filter||'Todas';renderProducts(filter,document.getElementById('featured-only')?.checked||false);});
 document.getElementById('admin-open').addEventListener('click',()=>{showAdmin();if(adminToken){document.getElementById('admin-login-form').classList.add('hidden');document.getElementById('admin-workspace').classList.remove('hidden');loadAdminProducts();}});
 document.getElementById('admin-close').addEventListener('click',hideAdmin);
 document.getElementById('admin-login-form').addEventListener('submit',loginAdmin);
@@ -351,7 +402,7 @@ document.getElementById('product-form').addEventListener('submit',saveProduct);
 document.getElementById('admin-logout').addEventListener('click',()=>logoutAdmin());
 document.getElementById('new-product-button').addEventListener('click',toggleProductForm);
 document.getElementById('product-image-file').addEventListener('change',e=>uploadProductImage(e.target));
-document.getElementById('download-qr')?.addEventListener('click',e=>{e.preventDefault();const img=document.getElementById('catalogue-qr');fetch(img.src).then(r=>r.blob()).then(blob=>{const url=URL.createObjectURL(blob);const a=document.createElement('a');a.href=url;a.download='qr-bonito-por-ti.png';document.body.appendChild(a);a.click();a.remove();URL.revokeObjectURL(url);});});
+document.getElementById('download-qr')?.addEventListener('click',e=>{e.preventDefault();const img=document.getElementById('catalogue-qr');if(!img)return;fetch(img.src).then(r=>r.blob()).then(blob=>{const url=URL.createObjectURL(blob);const a=document.createElement('a');a.href=url;a.download='qr-bonito-por-ti.png';document.body.appendChild(a);a.click();a.remove();URL.revokeObjectURL(url);});});
 document.getElementById('year').textContent=new Date().getFullYear();
 loadProducts();
 if(window.lucide)lucide.createIcons();
